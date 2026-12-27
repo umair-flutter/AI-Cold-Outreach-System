@@ -5,7 +5,7 @@ import { Alert, Badge, BarChart, Button, Card, Empty, Field, Input, JobBar, Page
 import { api, fmtDate } from "@/lib/api";
 import { useApi, useJob } from "@/lib/hooks";
 
-const TABS = ["Sequence", "Leads", "Review & approve", "Settings", "Analytics"] as const;
+const TABS = ["Sequence", "Leads", "Review & approve", "Autopilot", "Settings", "Analytics"] as const;
 type Tab = (typeof TABS)[number];
 const VARS = ["first_name", "company", "title", "personal_line", "pain_point", "pain_point_short", "offer", "sender_name", "sender_company", "booking_link", "signature", "signal", "tech_stack"];
 
@@ -43,12 +43,13 @@ export default function CampaignPage() {
       {msg && <div className="mb-3"><Alert kind={msg.kind}>{msg.text}</Alert></div>}
       <div className="mb-4 flex gap-1 border-b">
         {TABS.map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={cx("-mb-px border-b-2 px-3 py-2 text-sm", tab === t ? "border-brand-600 font-medium text-brand-700" : "border-transparent text-gray-500 hover:text-gray-800")}>{t}</button>
+          <button key={t} onClick={() => setTab(t)} className={cx("-mb-px border-b-2 px-3 py-2 text-sm", tab === t ? "border-brand-600 font-medium text-brand-700" : "border-transparent text-gray-500 hover:text-gray-800")}>{t === "Autopilot" ? "🤖 Autopilot" : t}</button>
         ))}
       </div>
       {tab === "Sequence" && <SequenceTab c={c} onSaved={setData} />}
       {tab === "Leads" && <LeadsTab id={id} />}
       {tab === "Review & approve" && <ReviewTab c={c} onChange={reload} />}
+      {tab === "Autopilot" && <AutopilotTab id={id} />}
       {tab === "Settings" && <SettingsTab c={c} onSaved={setData} />}
       {tab === "Analytics" && <AnalyticsTab id={id} />}
     </>
@@ -335,6 +336,103 @@ function AnalyticsTab({ id }: { id: string }) {
         </Card>
       </div>
       {s.leads_by_status && <Card title="Leads by status"><div className="flex flex-wrap gap-3 text-sm">{Object.entries(s.leads_by_status).map(([k, v]) => <span key={k}><Badge>{k}</Badge> {String(v)}</span>)}</div></Card>}
+    </div>
+  );
+}
+
+
+function AutopilotTab({ id }: { id: string }) {
+  const { data, setData } = useApi<any>(`/api/campaigns/${id}/autopilot`);
+  const [cfg, setCfg] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  useEffect(() => { if (data) setCfg(data.config); }, [data]);
+  if (!data || !cfg) return <div className="text-sm text-gray-500">Loading…</div>;
+
+  async function save(patch: Record<string, unknown> = {}) {
+    const r = await api(`/api/campaigns/${id}/autopilot`, { method: "PUT", json: { ...cfg, ...patch } });
+    setData(r); setCfg(r.config); setNote("Saved");
+  }
+  async function runNow() {
+    setBusy(true); setNote("");
+    try {
+      const r = await api(`/api/campaigns/${id}/autopilot/run`, { method: "POST" });
+      setData(r);
+      const res = r.result || {};
+      setNote(res.ran ? `Ran: ${res.added ?? 0} enrolled, ${res.personalize_queued ?? 0} queued for research, ${res.auto_replies ?? 0} replies answered` : "Not run — see the checklist above");
+    } finally { setBusy(false); }
+  }
+  const set = (k: string, v: unknown) => setCfg({ ...cfg, [k]: v });
+  const st = data.state || {};
+  const Toggle = ({ k, label, hint }: { k: string; label: string; hint: string }) => (
+    <label className="flex items-start gap-3 rounded-md border p-3 text-sm">
+      <input type="checkbox" className="mt-1" checked={!!cfg[k]} onChange={(e) => set(k, e.target.checked)} />
+      <span><span className="font-medium text-gray-900">{label}</span><span className="block text-xs text-gray-500">{hint}</span></span>
+    </label>
+  );
+
+  return (
+    <div className="grid gap-5 lg:grid-cols-3">
+      <div className="space-y-5 lg:col-span-2">
+        <Card title="Autopilot" actions={
+          <button onClick={() => save({ enabled: !cfg.enabled })}
+            className={cx("relative inline-flex h-6 w-11 items-center rounded-full transition", cfg.enabled ? "bg-green-500" : "bg-gray-300")} aria-label="Turn autopilot on or off">
+            <span className={cx("inline-block h-5 w-5 transform rounded-full bg-white shadow transition", cfg.enabled ? "translate-x-5" : "translate-x-0.5")} />
+          </button>
+        }>
+          <p className="text-sm text-gray-600">
+            {cfg.enabled ? "On — every 5 minutes it verifies new leads, researches them, writes openers, enrols the good ones and keeps sending."
+              : "Off. Turn it on and this campaign runs itself: new leads in → verified → researched → personal opener → enrolled → sequence sent → hot replies answered."}
+          </p>
+          {data.blockers?.length > 0 && (
+            <div className="mt-3"><Alert kind="warn"><div className="font-medium">Autopilot is waiting for:</div><ul className="ml-4 list-disc">{data.blockers.map((b: string) => <li key={b}>{b}</li>)}</ul></Alert></div>
+          )}
+          <p className="mt-3 text-xs text-gray-500">Safety stays on: a human must approve the campaign first, openers with quality flags wait for review, and every send still checks the do-not-contact list, the 2-per-company limit and the bounce guard.</p>
+        </Card>
+
+        <Card title="What it does">
+          <div className="grid gap-3 md:grid-cols-2">
+            <Toggle k="verify" label="1. Verify new leads" hint="Checks every new address (syntax, MX, disposable, ZeroBounce/NeverBounce)." />
+            <Toggle k="personalize" label="2. Research + write openers" hint="Reads each website, finds buying signals and writes the first line with AI." />
+            <Toggle k="auto_add" label="3. Enrol and start sending" hint="Leads that pass the gates below join this campaign and start the sequence." />
+            <Toggle k="auto_reply" label="4. Answer interested replies" hint="Sends the AI reply with your booking link in the same thread, after a delay so you can step in first. Built-in sender only." />
+            <Toggle k="digest" label="5. Daily report to Slack" hint="Yesterday's sends and replies, plus what autopilot did." />
+          </div>
+        </Card>
+
+        <Card title="Gates">
+          <div className="grid gap-3 md:grid-cols-3">
+            <Field label="Minimum ICP score" hint="0–100, from the AI fit check."><Input type="number" value={cfg.min_icp} onChange={(e) => set("min_icp", e.target.value)} /></Field>
+            <Field label="New leads per day" hint="Keeps volume safe for your inboxes."><Input type="number" value={cfg.max_new_per_day} onChange={(e) => set("max_new_per_day", e.target.value)} /></Field>
+            <Field label="Reply delay (minutes)" hint="Time you get to answer yourself first."><Input type="number" value={cfg.reply_delay_minutes} onChange={(e) => set("reply_delay_minutes", e.target.value)} /></Field>
+            <Field label="Min reply confidence" hint="0.5–1. Only clear “yes” replies get an automatic answer."><Input type="number" step="0.05" value={cfg.min_confidence} onChange={(e) => set("min_confidence", e.target.value)} /></Field>
+            <label className="flex items-center gap-2 text-sm md:col-span-2"><input type="checkbox" checked={cfg.require_signal} onChange={(e) => set("require_signal", e.target.checked)} /> ⚡ Only enrol leads with a buying signal (hiring, funding, launch…)</label>
+          </div>
+          <div className="mt-4 flex items-center justify-end gap-2">
+            {note && <span className="text-xs text-gray-500">{note}</span>}
+            <Button variant="secondary" onClick={runNow} disabled={busy}>{busy ? "Running…" : "Run now"}</Button>
+            <Button onClick={() => save()}>Save</Button>
+          </div>
+        </Card>
+      </div>
+
+      <div className="space-y-5">
+        <div className="grid grid-cols-2 gap-3">
+          <Stat label="Enrolled today" value={st.added_today ?? 0} sub={`limit ${cfg.max_new_per_day}`} />
+          <Stat label="Enrolled total" value={st.added_total ?? 0} />
+          <Stat label="Hot leads answered" value={st.auto_replies_total ?? 0} />
+          <Stat label="Last run" value={<span className="text-sm">{st.last_run ? fmtDate(st.last_run) : "never"}</span>} />
+        </div>
+        <Card title="Activity">
+          {st.log?.length ? (
+            <ul className="max-h-[460px] space-y-2 overflow-auto text-xs">
+              {st.log.map((e: any, i: number) => (
+                <li key={i} className="border-l-2 border-brand-200 pl-2"><div className="text-gray-400">{fmtDate(e.at)}</div><div className="text-gray-700">{e.text}</div></li>
+              ))}
+            </ul>
+          ) : <div className="text-xs text-gray-500">Nothing yet. Turn autopilot on, or press “Run now”.</div>}
+        </Card>
+      </div>
     </div>
   );
 }

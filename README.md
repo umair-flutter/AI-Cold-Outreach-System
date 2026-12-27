@@ -7,13 +7,14 @@ HubSpot + Slack.
 **Stack:** FastAPI · SQLAlchemy (Supabase/Postgres or SQLite) · Claude (default) or OpenAI ·
 ZeroBounce/NeverBounce · Apollo · Instantly v2 / Smartlead / built-in SMTP · HubSpot · Slack · Next.js 15 dashboard.
 
-> **Clay-level research and buying signals, Instantly-style sending, and a client portal that bills per
-> held meeting, in one self-hosted app, with no credits.** See [the market gap it fills](docs/MARKET_GAP.md).
+> **Clay-level research and buying signals, Instantly-style sending, an autopilot that answers hot
+> leads, and a client portal that bills per held meeting, in one self-hosted app, with no credits.** See [the market gap it fills](docs/MARKET_GAP.md).
 
 ## What makes it different
 
 | | |
 |---|---|
+| 🤖 **Autopilot** | Approve a campaign once, then it runs itself: new leads are verified, researched, given a personal opener and enrolled (best buying signal first, daily limit, flagged openers wait for you). Interested replies get your booking link in the same thread after a delay you choose. Daily Slack report. |
 | ⚡ **Free buying signals** | Research also reads the careers page and detects hiring for sales roles, funding, launches, expansion, customer counts and tech stack, each with the exact sentence as proof. Filter by signal, open emails on "why now", use `{{signal}}`. No per-lookup credits like Clay. |
 | 🤝 **Client portal with pay-per-meeting billing** | One private, white-label link per client: live results, every meeting with the prospect's own reply as proof, and the amount due (held meetings only, or every booked meeting). Replaces paid per-client portal add-ons and billing spreadsheets. |
 | 🌍 **Openers in the prospect's language** | German site, German first line. Works for 18 languages. |
@@ -27,6 +28,8 @@ ZeroBounce/NeverBounce · Apollo · Instantly v2 / Smartlead / built-in SMTP · 
 | ![Campaign](docs/screenshots/campaign-detail.png) | ![Replies](docs/screenshots/inbox.png) |
 | **Campaigns** | **Deliverability (SPF / DKIM / DMARC)** |
 | ![Campaigns](docs/screenshots/campaigns.png) | ![Deliverability](docs/screenshots/deliverability.png) |
+| **Autopilot: the campaign runs itself** | |
+| ![Autopilot](docs/screenshots/autopilot.png) | |
 | **Buying signals on a lead (with proof)** | **Client portal: results, proof, amount due** |
 | ![Lead signals](docs/screenshots/lead-signals.png) | ![Client portal](docs/screenshots/client-portal.png) |
 | **Client portal settings (white-label)** | **Meetings** |

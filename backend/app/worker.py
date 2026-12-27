@@ -13,7 +13,7 @@ from sqlalchemy import update
 from .config import get_settings
 from .db import SessionLocal, init_db
 from .models import Domain, Inbox, Job, Lead, Workspace, utcnow
-from .services import engine
+from .services import autopilot, engine
 from .services.dns_health import check_domain
 from .services.mailer import fetch_replies
 
@@ -113,8 +113,20 @@ def tick_scheduler() -> None:
         db.close()
 
 
+def tick_autopilot() -> None:
+    db = SessionLocal()
+    try:
+        out = autopilot.tick(db)
+        if out:
+            log.info("autopilot: %s", out)
+    except Exception:
+        log.exception("autopilot tick failed")
+    finally:
+        db.close()
+
+
 def loop(stop: threading.Event | None = None) -> None:
-    last = {"sched": 0.0, "imap": 0.0, "dns": 0.0}
+    last = {"sched": 0.0, "imap": 0.0, "dns": 0.0, "auto": 0.0}
     while not (stop and stop.is_set()):
         now = time.time()
         if now - last["sched"] >= 60:
@@ -123,6 +135,9 @@ def loop(stop: threading.Event | None = None) -> None:
         if now - last["imap"] >= 300:
             last["imap"] = now
             sync_inboxes()
+        if now - last["auto"] >= 300:
+            last["auto"] = now
+            tick_autopilot()
         if now - last["dns"] >= 3600:
             last["dns"] = now
             recheck_domains()

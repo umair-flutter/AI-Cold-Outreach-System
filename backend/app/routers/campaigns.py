@@ -308,3 +308,37 @@ def random_lead(cid: int, ws: Workspace = Depends(current_workspace), db: Sessio
     _campaign(db, ws, cid)
     ids = [i for (i,) in db.query(CampaignLead.lead_id).filter(CampaignLead.campaign_id == cid)]
     return {"lead_id": random.choice(ids) if ids else None}
+
+
+# ---------------- autopilot ----------------
+def _autopilot_out(db: Session, c: Campaign, ws: Workspace) -> dict:
+    from ..services import autopilot
+
+    return {"config": autopilot.config(c), "state": autopilot.state(c), "blockers": autopilot.blockers(db, c, ws),
+            "provider": c.provider}
+
+
+@router.get("/{cid}/autopilot")
+def get_autopilot(cid: int, ws: Workspace = Depends(current_workspace), db: Session = Depends(get_db)):
+    return _autopilot_out(db, _campaign(db, ws, cid), ws)
+
+
+@router.put("/{cid}/autopilot")
+def put_autopilot(cid: int, body: dict, ws: Workspace = Depends(current_workspace), db: Session = Depends(get_db),
+                  user: User = Depends(current_user)):
+    from ..services import autopilot
+
+    c = _campaign(db, ws, cid)
+    cfg = autopilot.save_config(c, body)
+    audit(db, "autopilot.update", ws.id, user.email, "campaign", c.id, **cfg)
+    db.commit()
+    return _autopilot_out(db, c, ws)
+
+
+@router.post("/{cid}/autopilot/run")
+def run_autopilot(cid: int, ws: Workspace = Depends(current_workspace), db: Session = Depends(get_db)):
+    from ..services import autopilot
+
+    c = _campaign(db, ws, cid)
+    result = autopilot.run_campaign(db, c, force=True)
+    return {"result": result, **_autopilot_out(db, db.get(Campaign, cid), ws)}

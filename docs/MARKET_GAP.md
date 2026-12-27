@@ -51,7 +51,25 @@ You can filter leads to "⚡ buying signals", add only signal leads to a campaig
 Tested on live sites: Supabase and Vercel were both flagged as hiring Account Executives, and python.org
 for a new release announcement.
 
-### 2. White-label client portal with pay-per-meeting billing 🤝
+### 2. Autopilot: approve once, then it runs itself 🤖
+Today someone has to click through every stage: verify, research, personalise, add to a campaign, launch,
+and answer the "yes" replies fast enough. With Autopilot turned on for an approved campaign, the app
+checks every 5 minutes and:
+
+1. verifies new leads
+2. researches them and writes the opener
+3. enrols the leads that pass the gates (no quality flags, ICP above your minimum, optionally a buying
+   signal), strongest signal first, up to a daily limit, and starts their sequence
+4. (opt-in) answers clear "interested" replies in the same thread with your booking link, after a delay
+   you choose so you can reply first
+5. sends a daily Slack report
+
+Humans stay in charge of what matters: the campaign must be approved before Autopilot does anything,
+flagged openers wait for review, and every email still goes through the do-not-contact check, the
+2-per-company limit and the bounce guard. Speed matters most on hot replies, and this tool answers them
+in minutes, even at 2 a.m.
+
+### 3. White-label client portal with pay-per-meeting billing 🤝
 One private link per client workspace, with no login for the client:
 
 - The agency's own brand name, colour and logo
@@ -64,7 +82,7 @@ One private link per client workspace, with no login for the client:
 This replaces a paid per-client portal add-on and a billing spreadsheet, and it supports the pricing model
 agencies most want to sell: pay per meeting.
 
-### 3. Openers in the prospect's language 🌍
+### 4. Openers in the prospect's language 🌍
 If a prospect's website is in German, French, Spanish, Dutch, Arabic, Japanese or one of 12 other languages,
 the AI writes the first line and pain point in that language. You can turn this off per workspace.
 
@@ -80,8 +98,8 @@ the AI writes the first line and pain point in that language. You can turn this 
 
 ## Positioning
 
-> **Clay-level research and buying signals, Instantly-style sending, and a client portal that bills per
-> held meeting, in one self-hosted app, with no credits.**
+> **Clay-level research and buying signals, Instantly-style sending, an autopilot that answers hot
+> leads, and a client portal that bills per held meeting, in one self-hosted app, with no credits.**
 
 ## Pricing idea
 

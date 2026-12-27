@@ -302,3 +302,91 @@ def test_rescrape_keeps_late_statuses(client):
     assert fresh.status == "personalized"
     db.rollback()
     db.close()
+
+
+# ---------------------------------------------------------------- autopilot
+def test_autopilot_end_to_end(client):
+    from app.models import Campaign, Inbox, Reply, Task
+    from app.services import autopilot
+
+    inbox_id = client.post("/api/inboxes", json={"email": "sam@autopilot-send.com", "from_name": "Sam",
+                                                  "smtp_host": "smtp.example.com", "smtp_username": "sam",
+                                                  "smtp_password": "x"}).json()["id"]
+    cid = client.post("/api/campaigns", json={"name": "Autopilot test", "provider": "native",
+                                              "inbox_ids": [inbox_id]}).json()["id"]
+
+    # not approved yet -> autopilot refuses and says why
+    client.put(f"/api/campaigns/{cid}/autopilot", json={"enabled": True})
+    r = client.post(f"/api/campaigns/{cid}/autopilot/run").json()
+    assert r["result"]["ran"] is False and any("approve" in b for b in r["blockers"])
+
+    db = SessionLocal()
+    c = db.get(Campaign, cid)
+    c.status, c.approved_at = "active", utcnow()
+    ws = db.get(Workspace, c.workspace_id)
+    for i in range(3):
+        db.add(Lead(workspace_id=ws.id, email=f"p{i}@pilot{i}.com", first_name=f"P{i}", company=f"Pilot{i}",
+                    website=f"pilot{i}.com", domain=f"pilot{i}.com", status="verified", verification_status="valid"))
+    db.add(Lead(workspace_id=ws.id, email="flag@pilotflag.com", company="Flag", domain="pilotflag.com",
+                status="personalized", quality_score=50, icp_score=90, personal_line="Amazing company!"))
+    db.commit()
+    db.close()
+
+    r = client.put(f"/api/campaigns/{cid}/autopilot", json={
+        "enabled": True, "min_icp": 50, "auto_reply": True, "reply_delay_minutes": 0, "min_confidence": 0.5,
+        "max_new_per_day": 2, "digest": False}).json()
+    assert r["config"]["max_new_per_day"] == 2 and r["blockers"] == []
+
+    r1 = client.post(f"/api/campaigns/{cid}/autopilot/run").json()["result"]
+    assert r1["ran"] and r1["personalize_queued"] >= 3
+    drain()  # the worker researches + writes openers
+    r2 = client.post(f"/api/campaigns/{cid}/autopilot/run").json()
+    # earlier tests left eligible leads too: whatever got picked, the daily limit of 2 holds across runs
+    assert r1.get("added", 0) + r2["result"]["added"] == 2
+    assert r2["result"]["waiting_review"] >= 1  # flagged opener is left for a human
+    assert r2["state"]["added_today"] == 2 and r2["state"]["log"]
+
+    db = SessionLocal()
+    cls = db.query(CampaignLead).filter(CampaignLead.campaign_id == cid).all()
+    assert len(cls) == 2 and all(cl.status == "active" and cl.next_send_at for cl in cls)
+    flagged = db.query(Lead).filter(Lead.email == "flag@pilotflag.com").first()
+    assert flagged.id not in {cl.lead_id for cl in cls}
+    db.close()
+
+    # third run the same day: limit reached, nobody else enrolled
+    assert client.post(f"/api/campaigns/{cid}/autopilot/run").json()["result"]["added"] == 0
+
+    # the scheduler sends step 1, then a prospect says yes
+    db = SessionLocal()
+    engine.scheduler_tick(db, ignore_window=True)
+    sent_to = db.query(Message).filter(Message.campaign_id == cid, Message.step_number == 1).first()
+    assert sent_to, "scheduler should have sent step 1"
+    lead = db.get(Lead, sent_to.lead_id)
+    ws = db.get(Workspace, lead.workspace_id)
+    engine.process_reply(db, ws, lead.email, "Re: hi", "Interested - let's talk next week", "webhook", cid)
+    lead_id, email = lead.id, lead.email
+    db.close()
+
+    r3 = client.post(f"/api/campaigns/{cid}/autopilot/run").json()["result"]
+    assert r3["auto_replies"] == 1
+    db = SessionLocal()
+    reply = db.query(Reply).filter(Reply.lead_id == lead_id).order_by(Reply.id.desc()).first()
+    assert reply.handled
+    auto = db.query(Message).filter(Message.lead_id == lead_id, Message.step_number == 0).one()
+    assert auto.subject.startswith("Re: ") and "cal.com/sam/15min" in auto.body  # booking link added
+    first = db.query(Message).filter(Message.lead_id == lead_id, Message.step_number == 1).first()
+    assert first and auto.to_email == email
+    assert db.query(Task).filter(Task.lead_id == lead_id, Task.task_type == "reply", Task.status == "open").count() == 0
+    db.close()
+    # answered once only
+    assert client.post(f"/api/campaigns/{cid}/autopilot/run").json()["result"]["auto_replies"] == 0
+    client.put(f"/api/campaigns/{cid}/autopilot", json={"enabled": False})
+
+
+def test_autopilot_config_is_clamped(client):
+    cid = client.post("/api/campaigns", json={"name": "Clamp"}).json()["id"]
+    cfg = client.put(f"/api/campaigns/{cid}/autopilot", json={
+        "min_icp": 400, "max_new_per_day": 0, "min_confidence": 0.1, "reply_delay_minutes": -5,
+        "enabled": "yes"}).json()["config"]
+    assert cfg["min_icp"] == 100 and cfg["max_new_per_day"] == 1 and cfg["min_confidence"] == 0.5
+    assert cfg["reply_delay_minutes"] == 0 and cfg["enabled"] is True

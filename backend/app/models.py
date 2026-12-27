@@ -124,6 +124,8 @@ class Campaign(Base, TimestampMixin):
     approved_by: Mapped[str] = mapped_column(String(255), default="")
     launched_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     pause_reason: Mapped[str] = mapped_column(String(500), default="")
+    # Autopilot settings + run state (see services/autopilot.py)
+    autopilot: Mapped[dict | None] = mapped_column(JSON, default=dict, nullable=True)
 
     steps: Mapped[list["SequenceStep"]] = relationship(
         back_populates="campaign", cascade="all, delete-orphan", order_by="SequenceStep.step_number"
