@@ -141,15 +141,21 @@ def run_personalize(db: Session, job: Job) -> dict:
     leads = q.all()
     job.total = len(leads)
     counts = Counter()
-    research_cache: dict[str, str] = {}  # several leads at one company -> scrape once
+    research_cache: dict[str, dict] = {}  # several leads at one company -> scrape once
     for i, lead in enumerate(leads, 1):
         try:
             if not lead.research_text or job.payload.get("rescrape"):
                 key = lead.domain or lead.website
                 if key not in research_cache:
-                    research_cache[key] = scraper.research_website(lead.website)
-                lead.research_text, lead.research_error = research_cache[key], ""
-                lead.status = "researched"
+                    research_cache[key] = scraper.research_website_full(lead.website)
+                res = research_cache[key]
+                lead.research_text, lead.research_error = res["text"], ""
+                lead.signals, lead.signal_score = res.get("signals", []), res.get("signal_score", 0)
+                lead.tech_stack, lead.site_language = res.get("tech_stack", []), res.get("language", "")
+                if lead.status in personalize.EARLY_STATUSES:
+                    lead.status = "researched"
+                if lead.signals:
+                    counts["with_signals"] += 1
             personalize.personalize_lead(lead, ws, instructions)
             counts["personalized"] += 1
             if lead.quality_flags:

@@ -24,13 +24,13 @@ export default function Settings() {
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const [newWs, setNewWs] = useState("");
-  useEffect(() => { if (ws) setF({ ...ws, price_per_meeting: ws.options?.price_per_meeting ?? "" }); }, [ws]);
+  useEffect(() => { if (ws) setF({ ...ws, price_per_meeting: ws.options?.price_per_meeting ?? "", match_site_language: ws.options?.match_site_language !== false }); }, [ws]);
 
   async function saveWs() {
     setMsg(null);
     try {
-      const { price_per_meeting, id, ...rest } = f;
-      setData(await api("/api/workspace", { method: "PATCH", json: { ...rest, options: { ...(ws.options || {}), price_per_meeting: Number(price_per_meeting || 0) } } }));
+      const { price_per_meeting, match_site_language, id, ...rest } = f;
+      setData(await api("/api/workspace", { method: "PATCH", json: { ...rest, options: { price_per_meeting: Number(price_per_meeting || 0), match_site_language } } }));
       setMsg({ kind: "success", text: "Workspace saved" });
     } catch (e: any) { setMsg({ kind: "error", text: e.message }); }
   }
@@ -76,6 +76,7 @@ export default function Settings() {
             <Field label="Ideal customer profile" hint="Used to score each lead 0–100."><Textarea rows={3} value={f.icp_description} onChange={(e) => setF({ ...f, icp_description: e.target.value })} placeholder="B2B SaaS, 20–200 employees, US/UK, has a sales team" /></Field>
             <Field label="Booking link" hint="Available as {{booking_link}}; clicks are tracked."><Input value={f.booking_url} onChange={(e) => setF({ ...f, booking_url: e.target.value })} placeholder="https://cal.com/you/15min" /></Field>
             <Field label="Price per booked meeting ($)" hint="Default billable amount for the Meetings report."><Input type="number" value={f.price_per_meeting} onChange={(e) => setF({ ...f, price_per_meeting: e.target.value })} /></Field>
+            <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={f.match_site_language} onChange={(e) => setF({ ...f, match_site_language: e.target.checked })} /><span>Write openers in the prospect’s language. <span className="text-gray-500">If their website is in German, French, Spanish… the AI writes the first line in that language.</span></span></label>
           </div>
           <div className="mt-4 flex justify-end"><Button onClick={saveWs}>Save workspace</Button></div>
         </Card>
@@ -98,6 +99,8 @@ export default function Settings() {
           </div>
         </Card>
 
+        <PortalCard />
+
         <Card title="Webhooks — paste these into each tool" className="lg:col-span-2">
           <p className="mb-3 text-xs text-gray-500">Replace YOUR_WEBHOOK_SECRET with the <code>WEBHOOK_SECRET</code> from the backend .env. The backend must be reachable from the internet (deploy it, or use a tunnel while testing).</p>
           <ul className="space-y-2 text-sm">{hooks.map(([name, url]) => (
@@ -117,5 +120,50 @@ export default function Settings() {
         </Card>
       </div>
     </>
+  );
+}
+
+
+function PortalCard() {
+  const { data, setData } = useApi<any>("/api/workspace/portal");
+  const [p, setP] = useState<any>(null);
+  const [note, setNote] = useState("");
+  useEffect(() => { if (data) setP(data); }, [data]);
+  if (!p) return null;
+  async function save(extra: Record<string, unknown> = {}) {
+    const r = await api("/api/workspace/portal", { method: "PUT", json: { ...p, ...extra } });
+    setData(r); setP(r); setNote(extra.regenerate ? "New link created — the old one no longer works." : "Portal saved");
+  }
+  return (
+    <Card title="Client portal (white-label results + pay-per-meeting billing)" className="lg:col-span-2">
+      <p className="mb-3 text-sm text-gray-600">Share one private link with your client: live results, every meeting with the prospect’s own reply as proof, and the amount due. No login for them, nothing for you to export. Revoke it any time.</p>
+      <div className="grid gap-3 md:grid-cols-3">
+        <Field label="Your agency / brand name"><Input value={p.brand_name} onChange={(e) => setP({ ...p, brand_name: e.target.value })} placeholder="Growthly" /></Field>
+        <Field label="Brand colour"><div className="flex gap-2"><input type="color" value={p.brand_color} onChange={(e) => setP({ ...p, brand_color: e.target.value })} className="h-9 w-12 rounded border" /><Input value={p.brand_color} onChange={(e) => setP({ ...p, brand_color: e.target.value })} /></div></Field>
+        <Field label="Logo URL (https)"><Input value={p.logo_url} onChange={(e) => setP({ ...p, logo_url: e.target.value })} placeholder="https://…/logo.png" /></Field>
+        <Field label="Bill for" hint="Pay-per-meeting rule shown to the client.">
+          <select className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm" value={p.billing_rule} onChange={(e) => setP({ ...p, billing_rule: e.target.value })}>
+            <option value="held">Held meetings only (no-shows are free)</option>
+            <option value="booked">Every booked meeting</option>
+          </select>
+        </Field>
+        <label className="flex items-center gap-2 text-sm md:col-span-2"><input type="checkbox" checked={p.show_reply_evidence} onChange={(e) => setP({ ...p, show_reply_evidence: e.target.checked })} /> Show the prospect’s reply as proof for each meeting</label>
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        {p.enabled && p.url ? (
+          <>
+            <code className="flex-1 break-all rounded bg-gray-100 px-2 py-1 text-xs">{p.url}</code>
+            <Button size="sm" variant="ghost" onClick={() => navigator.clipboard.writeText(p.url)}>Copy</Button>
+            <a className="text-sm text-brand-600 underline" href={p.url} target="_blank" rel="noreferrer">Open</a>
+            <Button size="sm" variant="secondary" onClick={() => save({ regenerate: true })}>New link</Button>
+            <Button size="sm" variant="danger" onClick={() => save({ enabled: false })}>Turn off</Button>
+            <Button size="sm" onClick={() => save()}>Save</Button>
+          </>
+        ) : (
+          <Button onClick={() => save({ enabled: true })}>Turn on client portal</Button>
+        )}
+        {note && <span className="text-xs text-green-700">{note}</span>}
+      </div>
+    </Card>
   );
 }

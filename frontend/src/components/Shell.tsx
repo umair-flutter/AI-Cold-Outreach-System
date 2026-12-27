@@ -29,7 +29,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   const [badges, setBadges] = useState<{ replies: number; tasks: number }>({ replies: 0, tasks: 0 });
 
   useEffect(() => {
-    if (path === "/login") return setReady(true);
+    if (path === "/login" || path.startsWith("/portal/")) return setReady(true);
     if (!getToken()) {
       router.replace("/login");
       return;
@@ -52,7 +52,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     })().catch(() => setReady(true));
   }, [path, router]);
 
-  if (path === "/login") return <>{children}</>;
+  if (path === "/login" || path.startsWith("/portal/")) return <>{children}</>;
   if (!ready) return <div className="p-10 text-sm text-gray-500">Loading…</div>;
 
   return (

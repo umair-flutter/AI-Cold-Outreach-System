@@ -89,6 +89,11 @@ class Lead(Base, TimestampMixin):
     icp_reason: Mapped[str] = mapped_column(Text, default="")
     quality_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
     quality_flags: Mapped[list] = mapped_column(JSON, default=list)
+    # Buying signals read from the website (hiring, funding, launches...) + tech stack + site language
+    signals: Mapped[list] = mapped_column(JSON, default=list)
+    signal_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tech_stack: Mapped[list] = mapped_column(JSON, default=list)
+    site_language: Mapped[str] = mapped_column(String(10), default="")
     # GDPR
     lawful_basis: Mapped[str] = mapped_column(String(50), default="legitimate_interest")
     crm_id: Mapped[str] = mapped_column(String(100), default="")

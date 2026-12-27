@@ -30,6 +30,7 @@ def _lead(db: Session, ws: Workspace, lead_id: int) -> Lead:
 @router.get("")
 def list_leads(
     status: str | None = None, q: str | None = None, min_icp: int | None = None, flagged: bool | None = None,
+    min_signal: int | None = None,
     page: int = Query(1, ge=1), per_page: int = Query(50, ge=1, le=500),
     ws: Workspace = Depends(current_workspace), db: Session = Depends(get_db),
 ):
@@ -44,10 +45,14 @@ def list_leads(
         query = query.filter(Lead.icp_score >= min_icp)
     if flagged:
         query = query.filter(Lead.quality_score < 100)
+    if min_signal is not None:
+        query = query.filter(Lead.signal_score >= min_signal)
     total = query.count()
     rows = query.order_by(Lead.id.desc()).offset((page - 1) * per_page).limit(per_page).all()
     counts = dict(db.query(Lead.status, func.count(Lead.id)).filter(Lead.workspace_id == ws.id).group_by(Lead.status))
-    return {"total": total, "page": page, "items": [LeadOut.model_validate(r) for r in rows], "status_counts": counts}
+    with_signals = db.query(func.count(Lead.id)).filter(Lead.workspace_id == ws.id, Lead.signal_score > 0).scalar() or 0
+    return {"total": total, "page": page, "items": [LeadOut.model_validate(r) for r in rows], "status_counts": counts,
+            "with_signals": with_signals}
 
 
 @router.post("/import")

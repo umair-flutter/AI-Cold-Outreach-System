@@ -7,17 +7,30 @@ HubSpot + Slack.
 **Stack:** FastAPI · SQLAlchemy (Supabase/Postgres or SQLite) · Claude (default) or OpenAI ·
 ZeroBounce/NeverBounce · Apollo · Instantly v2 / Smartlead / built-in SMTP · HubSpot · Slack · Next.js 15 dashboard.
 
+> **Clay-level research and buying signals, Instantly-style sending, and a client portal that bills per
+> held meeting, in one self-hosted app, with no credits.** See [the market gap it fills](docs/MARKET_GAP.md).
+
+## What makes it different
+
+| | |
+|---|---|
+| ⚡ **Free buying signals** | Research also reads the careers page and detects hiring for sales roles, funding, launches, expansion, customer counts and tech stack, each with the exact sentence as proof. Filter by signal, open emails on "why now", use `{{signal}}`. No per-lookup credits like Clay. |
+| 🤝 **Client portal with pay-per-meeting billing** | One private, white-label link per client: live results, every meeting with the prospect's own reply as proof, and the amount due (held meetings only, or every booked meeting). Replaces paid per-client portal add-ons and billing spreadsheets. |
+| 🌍 **Openers in the prospect's language** | German site, German first line. Works for 18 languages. |
+
 ## Screenshots
 
-| Dashboard | Leads (research + AI opener) |
+| Dashboard | Leads (signals + AI opener) |
 |---|---|
 | ![Dashboard](docs/screenshots/dashboard.png) | ![Leads](docs/screenshots/leads.png) |
 | **Campaign sequence (A/B subjects, variables)** | **Replies (AI-labelled, unified inbox)** |
 | ![Campaign](docs/screenshots/campaign-detail.png) | ![Replies](docs/screenshots/inbox.png) |
 | **Campaigns** | **Deliverability (SPF / DKIM / DMARC)** |
 | ![Campaigns](docs/screenshots/campaigns.png) | ![Deliverability](docs/screenshots/deliverability.png) |
-| **Meetings** | **Settings** |
-| ![Meetings](docs/screenshots/meetings.png) | ![Settings](docs/screenshots/settings.png) |
+| **Buying signals on a lead (with proof)** | **Client portal: results, proof, amount due** |
+| ![Lead signals](docs/screenshots/lead-signals.png) | ![Client portal](docs/screenshots/client-portal.png) |
+| **Client portal settings (white-label)** | **Meetings** |
+| ![Portal settings](docs/screenshots/settings-portal.png) | ![Meetings](docs/screenshots/meetings.png) |
 
 ## Quick start (local, no API keys needed)
 

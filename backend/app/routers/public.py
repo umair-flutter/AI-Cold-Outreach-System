@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import Campaign, Event, Lead, Message, Workspace, utcnow
 from ..security import verify_token, verify_webhook_secret
-from ..services import engine
+from ..services import engine, portal
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -234,3 +234,12 @@ def track_open(token: str, db: Session = Depends(get_db)):
                      message_id=msg.id, event_type="open"))
         db.commit()
     return Response(PIXEL, media_type="image/gif", headers={"Cache-Control": "no-store"})
+
+
+# ---------------- client portal (read-only, token link) ----------------
+@router.get("/portal-data/{token}")
+def portal_data(token: str, db: Session = Depends(get_db)):
+    ws = portal.find_workspace(db, token)
+    if not ws:
+        raise HTTPException(404, "This report link is not active")
+    return portal.build(db, ws)

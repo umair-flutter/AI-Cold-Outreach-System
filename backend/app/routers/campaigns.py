@@ -121,6 +121,7 @@ class AddLeadsIn(BaseModel):
     lead_ids: list[int] = []
     all_personalized: bool = False
     min_icp: int | None = None
+    min_signal: int | None = None  # only leads showing buying signals (hiring, funding, launch...)
 
 
 @router.post("/{cid}/leads")
@@ -131,6 +132,8 @@ def add_leads(cid: int, body: AddLeadsIn, ws: Workspace = Depends(current_worksp
         q = db.query(Lead.id).filter(Lead.workspace_id == ws.id, Lead.status == "personalized")
         if body.min_icp is not None:
             q = q.filter(Lead.icp_score >= body.min_icp)
+        if body.min_signal is not None:
+            q = q.filter(Lead.signal_score >= body.min_signal)
         ids = [i for (i,) in q]
     return engine.add_leads_to_campaign(db, c, ids)
 

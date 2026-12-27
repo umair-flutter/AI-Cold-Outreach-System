@@ -85,6 +85,10 @@ class LeadOut(ORM):
     quality_score: int | None
     quality_flags: list
     custom_fields: dict
+    signals: list | None = None
+    signal_score: int | None = None
+    tech_stack: list | None = None
+    site_language: str | None = None
     created_at: datetime
 
 

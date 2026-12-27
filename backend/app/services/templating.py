@@ -6,6 +6,7 @@ import re
 from ..config import get_settings
 from ..models import Campaign, Lead, Workspace
 from ..security import sign_token
+from .signals import top_signal_line
 
 VAR_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_]+)\s*(?:\|\s*([^}]*))?\}\}")
 SPIN_RE = re.compile(r"\{([^{}]*\|[^{}]*)\}")
@@ -58,6 +59,8 @@ def lead_variables(lead: Lead, ws: Workspace, campaign: Campaign | None = None) 
         "offer": ws.offer,
         "signature": ws.signature or f"{ws.sender_name}\n{ws.company_name}",
         "booking_link": ws.booking_url,
+        "signal": top_signal_line(lead.signals or []),
+        "tech_stack": ", ".join((lead.tech_stack or [])[:3]),
     }
     for k, v in (lead.custom_fields or {}).items():
         values.setdefault(str(k), str(v))

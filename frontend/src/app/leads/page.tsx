@@ -15,13 +15,14 @@ export default function Leads() {
   const [showImport, setShowImport] = useState(false);
   const [showApollo, setShowApollo] = useState(false);
   const [openLead, setOpenLead] = useState<number | null>(null);
+  const [signalsOnly, setSignalsOnly] = useState(false);
 
   useEffect(() => {
     const s = new URLSearchParams(window.location.search).get("status");
     if (s) setStatus(s);
   }, []);
 
-  const path = `/api/leads?per_page=50&page=${page}${status ? `&status=${status}` : ""}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
+  const path = `/api/leads?per_page=50&page=${page}${status ? `&status=${status}` : ""}${q ? `&q=${encodeURIComponent(q)}` : ""}${signalsOnly ? "&min_signal=1" : ""}`;
   const { data, reload } = useApi(path);
   const { job, track } = useJob(() => reload());
 
@@ -57,6 +58,10 @@ export default function Leads() {
             {s ? s.replace("_", " ") : "all"} {s && counts[s] ? <span className="text-gray-400">({counts[s]})</span> : null}
           </button>
         ))}
+        <button onClick={() => { setSignalsOnly(!signalsOnly); setPage(1); }} title="Leads whose website shows hiring, funding, a launch or expansion"
+          className={`rounded-full border px-3 py-1 text-xs ${signalsOnly ? "border-amber-500 bg-amber-50 text-amber-800" : "border-gray-200 bg-white text-gray-600"}`}>
+          ⚡ buying signals {data?.with_signals ? <span className="text-gray-400">({data.with_signals})</span> : null}
+        </button>
       </div>
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -76,7 +81,7 @@ export default function Leads() {
             <table className="tbl">
               <thead><tr>
                 <th><input type="checkbox" checked={allChecked} onChange={() => setSelected(allChecked ? [] : items.map((l: any) => l.id))} aria-label="Select all" /></th>
-                <th>Person</th><th>Company</th><th>Status</th><th>Personal line</th><th>ICP</th><th>Quality</th>
+                <th>Person</th><th>Company</th><th>Status</th><th>Signals</th><th>Personal line</th><th>ICP</th><th>Quality</th>
               </tr></thead>
               <tbody>
                 {items.map((l: any) => (
@@ -87,6 +92,7 @@ export default function Leads() {
                     <td><div className="font-medium">{l.first_name} {l.last_name}</div><div className="text-xs text-gray-500">{l.email}</div><div className="text-xs text-gray-400">{l.title}</div></td>
                     <td><div>{l.company}</div><div className="text-xs text-gray-400">{l.domain}</div></td>
                     <td><Badge>{l.status}</Badge>{l.verification_reason && <div className="mt-1 max-w-[160px] text-xs text-gray-400">{l.verification_reason}</div>}</td>
+                    <td className="max-w-[200px]"><SignalChips lead={l} /></td>
                     <td className="max-w-md text-xs text-gray-700">{l.personal_line || <span className="text-gray-400">{l.research_error || "—"}</span>}</td>
                     <td className="tabular-nums">{l.icp_score ?? "—"}</td>
                     <td>{l.quality_score == null ? "—" : l.quality_score === 100 ? <Badge color="green">ok</Badge> : <Badge color="yellow">{`${l.quality_flags.length} flag${l.quality_flags.length > 1 ? "s" : ""}`}</Badge>}</td>
@@ -221,6 +227,17 @@ function LeadDrawer({ id, onClose }: { id: number; onClose: () => void }) {
           <div className="flex flex-wrap gap-2"><Badge>{l.status}</Badge><Badge color="gray">{l.verification_status}</Badge>{l.icp_score != null && <Badge color="purple">{`ICP ${l.icp_score}`}</Badge>}</div>
           <div className="text-gray-600">{l.email} · {l.title}<br /><a className="text-brand-600 underline" href={l.website} target="_blank" rel="noreferrer">{l.website}</a>{l.linkedin_url && <> · <a className="text-brand-600 underline" href={l.linkedin_url} target="_blank" rel="noreferrer">LinkedIn</a></>}</div>
           {l.icp_reason && <div className="text-xs text-gray-500">ICP: {l.icp_reason}</div>}
+          {(l.signals?.length > 0 || l.tech_stack?.length > 0) && (
+            <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs">
+              <div className="mb-1 font-medium text-amber-900">Buying signals{l.signal_score ? ` · score ${l.signal_score}` : ""}{l.site_language ? ` · site language: ${l.site_language}` : ""}</div>
+              <ul className="space-y-1">
+                {(l.signals || []).map((s: any, i: number) => (
+                  <li key={i}><span className="font-medium">{s.label}</span> <span className="text-gray-600">— “{s.evidence}”</span> <span className="text-gray-400">({s.source})</span></li>
+                ))}
+              </ul>
+              {l.tech_stack?.length > 0 && <div className="mt-2 text-gray-700">Tech stack: {l.tech_stack.join(", ")}</div>}
+            </div>
+          )}
           {l.quality_flags?.length > 0 && <Alert kind="warn">Quality flags: {l.quality_flags.join(", ")}</Alert>}
           <Field label="Personal line"><Textarea rows={3} value={line} onChange={(e) => { setLine(e.target.value); setSaved(false); }} /></Field>
           <Field label="Pain point"><Textarea rows={2} value={pain} onChange={(e) => { setPain(e.target.value); setSaved(false); }} /></Field>
@@ -247,5 +264,28 @@ function LeadDrawer({ id, onClose }: { id: number; onClose: () => void }) {
         </div>
       </div>
     </Modal>
+  );
+}
+
+
+const SIGNAL_ICON: Record<string, string> = { funding: "💰", hiring_sales: "📈", hiring: "🧑‍💼", launch: "🚀", expansion: "🌍", traction: "📊", award: "🏆" };
+
+function shortLabel(label: string) {
+  const t = label.replace(/^(Recently|Actively|Has a) /, "").replace(/ \/ growth/, "");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+function SignalChips({ lead }: { lead: any }) {
+  const sigs: any[] = lead.signals || [];
+  if (!sigs.length) return <span className="text-xs text-gray-400">{lead.signal_score === 0 ? "none" : "—"}</span>;
+  return (
+    <div className="flex flex-wrap gap-1">
+      {sigs.slice(0, 3).map((s, i) => (
+        <span key={i} title={`${s.label}: “${s.evidence}”`} className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-900 ring-1 ring-inset ring-amber-200">
+          {SIGNAL_ICON[s.type] || "⚡"} {shortLabel(s.label)}
+        </span>
+      ))}
+      {sigs.length > 3 && <span className="text-[11px] text-gray-400">+{sigs.length - 3}</span>}
+    </div>
   );
 }

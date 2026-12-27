@@ -7,6 +7,10 @@ import re
 from ..models import Lead, Workspace
 from .llm import complete_json
 
+# Statuses research/personalisation may advance. Anything later (in_campaign, replied, interested,
+# bounced, unsubscribed, invalid) must keep its status when a lead is re-researched.
+EARLY_STATUSES = ("new", "verified", "risky", "researched", "personalized")
+
 DEFAULT_INSTRUCTIONS = (
     "Write like a peer, not a salesperson. Plain words, no exclamation marks, no emojis."
 )
@@ -27,6 +31,9 @@ Rules for personal_line:
   segment, a number, a recent launch, a market, a specific claim. Never generic.
 - No flattery or cliches (no "impressive", "love what you do", "I came across", "hope you're well").
 - Do not pitch anything in this line. Do not invent facts that are not in the website text.
+- If buying signals are listed (hiring, funding, a launch, expansion), prefer opening on the strongest
+  one - it explains "why now". Still cite its exact wording from the website.
+- If a reply language is given, write personal_line and pain_point in that language.
 
 Also return:
 - evidence: the exact short phrase from the website text your line is based on (copy it verbatim).
@@ -37,13 +44,37 @@ Also return:
 JSON keys: personal_line, evidence, pain_point, icp_score, icp_reason"""
 
 
+LANGUAGES = {"de": "German", "fr": "French", "es": "Spanish", "it": "Italian", "nl": "Dutch", "pt": "Portuguese",
+             "sv": "Swedish", "da": "Danish", "no": "Norwegian", "fi": "Finnish", "pl": "Polish", "ar": "Arabic",
+             "tr": "Turkish", "ja": "Japanese", "ko": "Korean", "zh": "Chinese", "hi": "Hindi", "ur": "Urdu"}
+
+
+def reply_language(lead: Lead, ws: Workspace) -> str:
+    """Write in the site's language unless the workspace turned that off (options.match_site_language)."""
+    if (ws.options or {}).get("match_site_language", True) is False:
+        return ""
+    return LANGUAGES.get((lead.site_language or "").lower(), "")
+
+
+def _signals_block(lead: Lead) -> str:
+    lines = [f"- {s.get('label')}: \"{s.get('evidence')}\"" for s in (lead.signals or [])]
+    if lead.tech_stack:
+        lines.append(f"- Uses: {', '.join(lead.tech_stack[:8])}")
+    return "\n".join(lines) or "(none found)"
+
+
 def build_user_prompt(lead: Lead, ws: Workspace, instructions: str) -> str:
+    lang = reply_language(lead, ws)
     return f"""Sender offer: {ws.offer or "(not set)"}
 Ideal customer profile: {ws.icp_description or "(not set)"}
 Extra style instructions: {instructions or DEFAULT_INSTRUCTIONS}
 
 Prospect: {lead.first_name} {lead.last_name}, {lead.title or "unknown title"} at {lead.company}
 Website: {lead.website}
+{f"Reply language: {lang}" if lang else ""}
+
+Buying signals found on the site:
+{_signals_block(lead)}
 
 <website_text>
 {lead.research_text}
@@ -54,6 +85,16 @@ def _mock(lead: Lead) -> dict:
     """Deterministic offline stand-in: builds a line from a real sentence on the site."""
     sentences = [s.strip() for s in re.split(r"[\n.]", lead.research_text or "") if 25 <= len(s.strip()) <= 140]
     evidence = sentences[1] if len(sentences) > 1 else (sentences[0] if sentences else lead.company)
+    sig = next((s for s in (lead.signals or []) if s.get("type") in ("funding", "hiring_sales", "launch", "expansion")), None)
+    if sig and sig.get("evidence", "").lower() in (lead.research_text or "").lower():
+        return {
+            "personal_line": f"Noticed {lead.company or 'your team'} mentions \"{sig['evidence'][:90]}\" - "
+                             f"guessing that puts pressure on pipeline right now.",
+            "evidence": sig["evidence"][:90],
+            "pain_point": f"Filling the pipeline fast enough to keep up with {sig['label'].lower()}.",
+            "icp_score": min(100, 70 + (lead.signal_score or 0) // 4),
+            "icp_reason": f"dry-run estimate; signal: {sig['label'].lower()}",
+        }
     return {
         "personal_line": f"Saw that {lead.company or 'your team'} is focused on \"{evidence[:90]}\" - "
                          f"curious how that is landing with new customers.",
@@ -106,5 +147,6 @@ def personalize_lead(lead: Lead, ws: Workspace, instructions: str = "") -> Lead:
     lead.quality_score, lead.quality_flags = quality_check(
         lead.personal_line, str(data.get("evidence", "")), lead.research_text
     )
-    lead.status = "personalized"
+    if lead.status in EARLY_STATUSES:  # never move a contacted/unsubscribed lead back into the pipeline
+        lead.status = "personalized"
     return lead

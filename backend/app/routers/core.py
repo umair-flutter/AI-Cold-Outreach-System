@@ -7,7 +7,7 @@ from ..deps import audit, current_user, current_workspace
 from ..models import AuditLog, Job, User, Workspace
 from ..schemas import LoginIn, WorkspaceIn, WorkspaceOut
 from ..security import create_access_token, verify_password
-from ..services import integrations
+from ..services import integrations, portal
 from ..services.compliance import launch_blockers
 from ..services.secrets import SECRET_NAMES, is_dry_run, secret_status, set_secret
 
@@ -54,10 +54,37 @@ def get_workspace(ws: Workspace = Depends(current_workspace)):
 def update_workspace(body: WorkspaceIn, ws: Workspace = Depends(current_workspace), db: Session = Depends(get_db),
                      user: User = Depends(current_user)):
     for k, v in body.model_dump(exclude_unset=True).items():
+        if k == "options":
+            # merge, so a page holding an old copy can't wipe keys it doesn't know about (e.g. portal settings)
+            v = {**(ws.options or {}), **{ok: ov for ok, ov in (v or {}).items() if ok != "portal"}}
         setattr(ws, k, v)
     audit(db, "workspace.update", ws.id, user.email, "workspace", ws.id, fields=list(body.model_dump(exclude_unset=True)))
     db.commit()
     return ws
+
+
+# ---------------- client portal ----------------
+def _portal_out(ws: Workspace) -> dict:
+    from ..config import get_settings
+
+    p = portal.settings(ws)
+    base = get_settings().dashboard_url.rstrip("/")
+    return {**p, "url": f"{base}/portal/{p['token']}" if p["enabled"] and p["token"] else ""}
+
+
+@router.get("/workspace/portal")
+def get_portal(ws: Workspace = Depends(current_workspace)):
+    return _portal_out(ws)
+
+
+@router.put("/workspace/portal")
+def put_portal(body: dict, ws: Workspace = Depends(current_workspace), db: Session = Depends(get_db),
+               user: User = Depends(current_user)):
+    portal.save_settings(ws, body, regenerate=bool(body.get("regenerate")))
+    audit(db, "portal.update", ws.id, user.email, "workspace", ws.id,
+          enabled=portal.settings(ws)["enabled"], regenerated=bool(body.get("regenerate")))
+    db.commit()
+    return _portal_out(ws)
 
 
 @router.get("/workspace/readiness")

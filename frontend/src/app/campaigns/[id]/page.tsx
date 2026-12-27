@@ -7,7 +7,7 @@ import { useApi, useJob } from "@/lib/hooks";
 
 const TABS = ["Sequence", "Leads", "Review & approve", "Settings", "Analytics"] as const;
 type Tab = (typeof TABS)[number];
-const VARS = ["first_name", "company", "title", "personal_line", "pain_point", "pain_point_short", "offer", "sender_name", "sender_company", "booking_link", "signature"];
+const VARS = ["first_name", "company", "title", "personal_line", "pain_point", "pain_point_short", "offer", "sender_name", "sender_company", "booking_link", "signature", "signal", "tech_stack"];
 
 export default function CampaignPage() {
   const { id } = useParams<{ id: string }>();
@@ -131,14 +131,16 @@ function SequenceTab({ c, onSaved }: { c: any; onSaved: (c: any) => void }) {
 function LeadsTab({ id }: { id: string }) {
   const { data, reload } = useApi<any[]>(`/api/campaigns/${id}/leads`);
   const [minIcp, setMinIcp] = useState("");
+  const [signalsOnly, setSignalsOnly] = useState(false);
   const [result, setResult] = useState<any>(null);
   async function addAll() {
-    setResult(await api(`/api/campaigns/${id}/leads`, { method: "POST", json: { all_personalized: true, min_icp: minIcp ? Number(minIcp) : null } }));
+    setResult(await api(`/api/campaigns/${id}/leads`, { method: "POST", json: { all_personalized: true, min_icp: minIcp ? Number(minIcp) : null, min_signal: signalsOnly ? 1 : null } }));
     reload();
   }
   return (
     <Card title={`Leads in this campaign (${data?.length ?? 0})`} actions={<>
       <Input className="w-36" placeholder="Min ICP score" value={minIcp} onChange={(e) => setMinIcp(e.target.value)} />
+      <label className="flex items-center gap-1 text-xs text-gray-600" title="Only leads whose website shows hiring, funding, a launch or expansion"><input type="checkbox" checked={signalsOnly} onChange={(e) => setSignalsOnly(e.target.checked)} /> ⚡ with buying signals only</label>
       <Button onClick={addAll}>Add all personalised leads</Button>
     </>}>
       {result && <div className="mb-3"><Alert kind="success">{Object.entries(result).map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`).join(" · ")} (max 2 contacts per company; people already in another live campaign are skipped)</Alert></div>}

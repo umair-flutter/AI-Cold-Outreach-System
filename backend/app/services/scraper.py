@@ -8,6 +8,7 @@ from urllib.parse import urljoin, urlparse
 import httpx
 from bs4 import BeautifulSoup
 
+from . import signals
 from .compliance import normalize_website
 
 log = logging.getLogger(__name__)
@@ -36,10 +37,19 @@ def _is_public_host(url: str) -> bool:
     return True
 
 
-def fetch_html(url: str, client: httpx.Client) -> str:
-    if not _is_public_host(url):
-        raise ScrapeError(f"refusing to fetch non-public host: {url}")
-    r = client.get(url)
+def fetch_html(url: str, client: httpx.Client, max_redirects: int = 5) -> str:
+    # Follow redirects by hand so every hop passes the SSRF guard (a public site must not be able to
+    # redirect us to an internal address).
+    for _ in range(max_redirects + 1):
+        if not _is_public_host(url):
+            raise ScrapeError(f"refusing to fetch non-public host: {url}")
+        r = client.get(url)
+        if r.is_redirect and r.headers.get("location"):
+            url = urljoin(str(r.url), r.headers["location"])
+            continue
+        break
+    else:
+        raise ScrapeError("too many redirects")
     r.raise_for_status()
     if "html" not in r.headers.get("content-type", "html"):
         raise ScrapeError("not an HTML page")
@@ -83,23 +93,39 @@ def compose(parts: list[dict], max_chars: int = MAX_CHARS) -> str:
     return "\n".join(lines)[:max_chars]
 
 
-def research_website(website: str) -> str:
+def research_website_full(website: str) -> dict:
+    """Homepage + About (+ careers, for signals). Returns {"text", "signals", "tech_stack", "language",
+    "signal_score"}."""
     url = normalize_website(website)
     if not url:
         raise ScrapeError("lead has no website")
-    with httpx.Client(timeout=15, follow_redirects=True, headers={"User-Agent": USER_AGENT}) as client:
+    pages: list[tuple[str, str]] = []
+    with httpx.Client(timeout=15, follow_redirects=False, headers={"User-Agent": USER_AGENT}) as client:
         try:
             html = fetch_html(url, client)
         except httpx.HTTPError as e:
             raise ScrapeError(f"could not fetch {url}: {e.__class__.__name__}") from e
+        pages.append(("home", html))
         parts = [extract_text(html)]
         about = find_about_link(html, url)
         if about:
             try:
-                parts.append(extract_text(fetch_html(about, client)))
+                about_html = fetch_html(about, client)
+                pages.append(("about", about_html))
+                parts.append(extract_text(about_html))
             except (httpx.HTTPError, ScrapeError) as e:
                 log.info("about page skipped for %s: %s", url, e)
+        careers = signals.find_careers_link(html, url)
+        if careers and careers != about:
+            try:
+                pages.append(("careers", fetch_html(careers, client)))
+            except (httpx.HTTPError, ScrapeError) as e:
+                log.info("careers page skipped for %s: %s", url, e)
     text = compose(parts)
     if len(text) < 80:
         raise ScrapeError("site has too little readable text (JS-only site?)")
-    return text
+    return {"text": text, **signals.detect_signals(pages, has_careers_page=bool(careers))}
+
+
+def research_website(website: str) -> str:
+    return research_website_full(website)["text"]
