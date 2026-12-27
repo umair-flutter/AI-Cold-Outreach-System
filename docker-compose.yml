@@ -1,0 +1,33 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: outreach, POSTGRES_PASSWORD: outreach, POSTGRES_DB: outreach }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "outreach"], interval: 5s, retries: 10 }
+
+  api:
+    build: ./backend
+    env_file: ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://outreach:outreach@db:5432/outreach
+      RUN_WORKER_IN_API: "false"
+    ports: ["8000:8000"]
+    depends_on: { db: { condition: service_healthy } }
+
+  worker:
+    build: ./backend
+    command: python -m app.worker
+    env_file: ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://outreach:outreach@db:5432/outreach
+    depends_on: [api]
+
+  web:
+    build:
+      context: ./frontend
+      args: { NEXT_PUBLIC_API_URL: "http://localhost:8000" }
+    ports: ["3000:3000"]
+    depends_on: [api]
+
+volumes:
+  pgdata:
