@@ -12,7 +12,7 @@ from sqlalchemy import update
 
 from .config import get_settings
 from .db import SessionLocal, init_db
-from .models import Domain, Inbox, Job, Lead, Workspace, utcnow
+from .models import Domain, Inbox, Job, Lead, Reply, Workspace, utcnow
 from .services import autopilot, engine
 from .services.dns_health import check_domain
 from .services.mailer import fetch_replies
@@ -68,13 +68,16 @@ def sync_inboxes() -> None:
             ws = db.get(Workspace, inbox.workspace_id)
             for m in fetch_replies(inbox):
                 sender = m["from_email"]
+                mid = (m.get("message_id") or "").strip()
+                if mid and db.query(Reply.id).filter(Reply.workspace_id == ws.id, Reply.message_id == mid).first():
+                    continue  # already processed (messages are read without marking them seen)
                 if "mailer-daemon" in sender or "postmaster" in sender:
                     if m["original_recipient"]:
                         engine.process_reply(db, ws, sender, m["subject"], m["body"], "imap",
-                                             bounced_email=m["original_recipient"])
+                                             bounced_email=m["original_recipient"], message_id=mid)
                     continue
                 if db.query(Lead).filter(Lead.workspace_id == ws.id, Lead.email == sender).first():
-                    engine.process_reply(db, ws, sender, m["subject"], m["body"], "imap")
+                    engine.process_reply(db, ws, sender, m["subject"], m["body"], "imap", message_id=mid)
     except Exception:
         log.exception("inbox sync failed")
     finally:

@@ -207,6 +207,7 @@ class Reply(Base):
     referral_email: Mapped[str] = mapped_column(String(320), default="")
     return_date: Mapped[str] = mapped_column(String(50), default="")  # for out-of-office
     handled: Mapped[bool] = mapped_column(Boolean, default=False)
+    message_id: Mapped[str | None] = mapped_column(String(500), default="", nullable=True, index=True)
     crm_synced: Mapped[bool] = mapped_column(Boolean, default=False)
     received_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 

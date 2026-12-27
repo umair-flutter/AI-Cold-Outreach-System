@@ -479,7 +479,8 @@ def unsubscribe_lead(db: Session, ws: Workspace, lead: Lead, via: str) -> None:
 
 
 def process_reply(db: Session, ws: Workspace, from_email: str, subject: str, body: str,
-                  source: str = "webhook", campaign_hint: int | None = None, bounced_email: str = "") -> Reply:
+                  source: str = "webhook", campaign_hint: int | None = None, bounced_email: str = "",
+                  message_id: str = "") -> Reply:
     from_email = normalize_email(from_email)
     target = normalize_email(bounced_email) or from_email
     lead = db.query(Lead).filter(Lead.workspace_id == ws.id, Lead.email == target).first()
@@ -495,7 +496,7 @@ def process_reply(db: Session, ws: Workspace, from_email: str, subject: str, bod
                   from_email=from_email, subject=subject[:500], body=body, source=source, label=label,
                   confidence=result["confidence"], summary=result["summary"],
                   suggested_response=result["suggested_response"], referral_email=result["referral_email"],
-                  return_date=result["return_date"])
+                  return_date=result["return_date"], message_id=message_id[:500])
     db.add(reply)
     db.flush()
     if not lead:

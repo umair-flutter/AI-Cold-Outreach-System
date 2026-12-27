@@ -390,3 +390,40 @@ def test_autopilot_config_is_clamped(client):
         "enabled": "yes"}).json()["config"]
     assert cfg["min_icp"] == 100 and cfg["max_new_per_day"] == 1 and cfg["min_confidence"] == 0.5
     assert cfg["reply_delay_minutes"] == 0 and cfg["enabled"] is True
+
+
+def test_imap_sync_skips_already_processed_replies(client, monkeypatch):
+    from app import worker
+    from app.models import Inbox, Reply
+
+    db = SessionLocal()
+    ws = db.query(Workspace).first()
+    lead = db.query(Lead).filter(Lead.workspace_id == ws.id, Lead.status.in_(("in_campaign", "personalized"))).first()
+    inbox = Inbox(workspace_id=ws.id, email="sync@imap-test.com", imap_host="imap.example.com", is_active=True)
+    db.add(inbox)
+    db.commit()
+    email, inbox_id = lead.email, inbox.id
+    db.close()
+    msg = {"from_email": email, "subject": "Re: hi", "body": "Not now, maybe next quarter.", "in_reply_to": "",
+           "message_id": "<abc123@mail.example.com>", "original_recipient": ""}
+    monkeypatch.setattr(worker, "fetch_replies", lambda inbox: [msg] if inbox.id == inbox_id else [])
+    worker.sync_inboxes()
+    worker.sync_inboxes()  # the message is still unread in the mailbox: must not be processed twice
+    db = SessionLocal()
+    assert db.query(Reply).filter(Reply.message_id == "<abc123@mail.example.com>").count() == 1
+    db.query(Inbox).filter(Inbox.id == inbox_id).delete()
+    db.commit()
+    db.close()
+
+
+def test_gmail_auth_errors_are_explained():
+    import smtplib
+
+    from app.models import Inbox
+    from app.services.mailer import clean_password, explain_auth_error
+
+    assert clean_password("smtp.gmail.com", "abcd efgh ijkl mnop") == "abcdefghijklmnop"
+    assert clean_password("smtp.office365.com", "pass word") == "pass word"
+    inbox = Inbox(email="me@gmail.com", smtp_host="smtp.gmail.com")
+    msg = explain_auth_error(inbox, smtplib.SMTPAuthenticationError(535, b"5.7.8 Username and Password not accepted"))
+    assert "App Password" in msg and "me@gmail.com" in msg and "535" in msg

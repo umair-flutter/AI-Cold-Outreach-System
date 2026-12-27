@@ -47,18 +47,50 @@ def send_smtp(inbox: Inbox, msg: EmailMessage) -> str:
     password = decrypt(inbox.smtp_password_enc)
     if not (inbox.smtp_host and password):
         raise SendError(f"Inbox {inbox.email} has no SMTP host/password")
+    user = inbox.smtp_username or inbox.email
+    password = clean_password(inbox.smtp_host, password)
     try:
-        if inbox.smtp_port == 465:
-            server = smtplib.SMTP_SSL(inbox.smtp_host, inbox.smtp_port, timeout=30)
-        else:
-            server = smtplib.SMTP(inbox.smtp_host, inbox.smtp_port, timeout=30)
-            server.starttls()
+        server = _connect(inbox)
         with server:
-            server.login(inbox.smtp_username or inbox.email, password)
+            try:
+                server.login(user, password)
+            except smtplib.SMTPServerDisconnected:
+                # Gmail sometimes hangs up on a rejected AUTH PLAIN instead of answering. Retry with
+                # AUTH LOGIN on a new connection to get the real reason (usually 535 bad credentials).
+                server = _connect(inbox)
+                server.ehlo()
+                server.user, server.password = user, password
+                server.auth("LOGIN", server.auth_login, initial_response_ok=False)
             server.send_message(msg)
+    except smtplib.SMTPAuthenticationError as e:
+        raise SendError(explain_auth_error(inbox, e)) from e
     except (smtplib.SMTPException, OSError) as e:
         raise SendError(str(e)) from e
     return msg["Message-ID"]
+
+
+def _connect(inbox: Inbox) -> smtplib.SMTP:
+    if inbox.smtp_port == 465:
+        return smtplib.SMTP_SSL(inbox.smtp_host, inbox.smtp_port, timeout=30)
+    server = smtplib.SMTP(inbox.smtp_host, inbox.smtp_port, timeout=30)
+    server.starttls()
+    return server
+
+
+def clean_password(host: str, password: str) -> str:
+    """Google shows app passwords as 'abcd efgh ijkl mnop'; the spaces are not part of the password."""
+    if any(h in (host or "").lower() for h in ("gmail", "googlemail", "google")):
+        return password.replace(" ", "")
+    return password
+
+
+def explain_auth_error(inbox: Inbox, e: smtplib.SMTPAuthenticationError) -> str:
+    detail = (e.smtp_error or b"").decode(errors="replace").replace("\n", " ")
+    if "gmail" in (inbox.smtp_host or "").lower() or "google" in (inbox.smtp_host or "").lower():
+        return (f"Gmail rejected the login for {inbox.smtp_username or inbox.email} ({e.smtp_code}). "
+                "Use a 16-letter App Password created while signed in to this same Google account "
+                "(myaccount.google.com/apppasswords, needs 2-Step Verification), not the normal password.")
+    return f"Login rejected ({e.smtp_code}): {detail}"
 
 
 def _decode(value: str | None) -> str:
@@ -89,12 +121,14 @@ def fetch_replies(inbox: Inbox, since_days: int = 3) -> list[dict]:
     out = []
     try:
         with imaplib.IMAP4_SSL(inbox.imap_host, inbox.imap_port, timeout=30) as imap:
-            imap.login(inbox.smtp_username or inbox.email, password)
+            imap.login(inbox.smtp_username or inbox.email, clean_password(inbox.imap_host, password))
             imap.select("INBOX")
             since = (datetime.utcnow() - timedelta(days=since_days)).strftime("%d-%b-%Y")
             _, data = imap.search(None, f'(UNSEEN SINCE "{since}")')
             for num in data[0].split()[:200]:
-                _, msg_data = imap.fetch(num, "(RFC822)")
+                # BODY.PEEK leaves the message unread: the inbox may be a person's real mailbox, and
+                # duplicates are skipped by Message-ID instead (see worker.sync_inboxes)
+                _, msg_data = imap.fetch(num, "(BODY.PEEK[])")
                 msg = email.message_from_bytes(msg_data[0][1])
                 out.append({
                     "from_email": email.utils.parseaddr(msg.get("From"))[1].lower(),
